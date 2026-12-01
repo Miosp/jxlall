@@ -13,7 +13,7 @@ members = ["crates/svt-av1-sys"]
 
 [dependencies]
 compio = { version = "0.19", features = ["runtime", "fs", "polling"] }
-jpegxl-sys = { version = "0.13", features = ["vendored"] }
+jpegxl-sys = { version = "0.14", features = ["vendored"] }
 heic = { version = "0.1.6", features = ["std", "av1", "parallel"] }
 zenwebp = "0.4"
 zune-jpeg = "0.5"
