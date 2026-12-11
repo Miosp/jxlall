@@ -46,6 +46,11 @@ pub struct Plugin {
     /// Loaded by absolute path first, in this order, so the plugin's
     /// dependencies resolve without touching the library search path.
     pub preload: &'static [&'static str],
+    /// Archives whose files are all loaded by absolute path before the plugin
+    /// registers. The plugin, finding none of these names beside itself,
+    /// resolves them by name to these copies; a same-named file beside the
+    /// executable still takes precedence.
+    pub support: &'static [&'static Archive],
     /// Name the plugin registers its devices under.
     pub ep_name: &'static str,
 }
@@ -129,6 +134,55 @@ static CORE_WINDOWS_ARM64: Archive = Archive {
     }],
 };
 
+/// The WebGPU plugin bundles DXC 1.8.2502 without dxil.dll, which fails with
+/// E_FAIL on some Windows 11 25H2 systems (issue #29), likely because it cannot
+/// target shader model 6.9. It is replaced by the official release, whose
+/// dxcompiler.dll loads dxil.dll by name and so finds this copy.
+const DXC_NUGET_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.9.2609.5/microsoft.direct3d.dxc.1.9.2609.5.nupkg";
+const DXC_NUGET_SIZE: u64 = 53_395_273;
+
+static DXC_WINDOWS_X64: Archive = Archive {
+    id: "dxc-1.9.2609.5-win-x64",
+    url: DXC_NUGET_URL,
+    size: DXC_NUGET_SIZE,
+    transfer: Transfer::ZipRanges,
+    files: &[
+        ArchiveFile {
+            entry: "build/native/bin/x64/dxil.dll",
+            name: "dxil.dll",
+            sha256: "64be2368211d257a038a7d4ea6bb3e24c878eb8d588c7b8414fccf759b69c2ac",
+            size: 1_995_584,
+        },
+        ArchiveFile {
+            entry: "build/native/bin/x64/dxcompiler.dll",
+            name: "dxcompiler.dll",
+            sha256: "0689e2fee0a1c9df8662a59680469f24e2a3ad7ce6bbbcc9284f7a83172bfc59",
+            size: 22_274_872,
+        },
+    ],
+};
+
+static DXC_WINDOWS_ARM64: Archive = Archive {
+    id: "dxc-1.9.2609.5-win-arm64",
+    url: DXC_NUGET_URL,
+    size: DXC_NUGET_SIZE,
+    transfer: Transfer::ZipRanges,
+    files: &[
+        ArchiveFile {
+            entry: "build/native/bin/arm64/dxil.dll",
+            name: "dxil.dll",
+            sha256: "d7f9893a7031b7967e136992ac751b07ef3baf9691f9a8b619bd9a6c0a7cfa15",
+            size: 2_021_168,
+        },
+        ArchiveFile {
+            entry: "build/native/bin/arm64/dxcompiler.dll",
+            name: "dxcompiler.dll",
+            sha256: "ec234595c270a908da183eb04f1f5a1a667d3ce81e69f5bc55370503dab48373",
+            size: 23_748_408,
+        },
+    ],
+};
+
 static WEBGPU_LINUX_X64: Plugin = Plugin {
     archive: &Archive {
         id: "webgpu-ep-0.5.0-linux-x64",
@@ -147,6 +201,7 @@ static WEBGPU_LINUX_X64: Plugin = Plugin {
     library: "libonnxruntime_providers_webgpu.so",
     preload: &[],
     ep_name: WEBGPU_EP,
+    support: &[],
 };
 
 static WEBGPU_LINUX_ARM64: Plugin = Plugin {
@@ -167,6 +222,7 @@ static WEBGPU_LINUX_ARM64: Plugin = Plugin {
     library: "libonnxruntime_providers_webgpu.so",
     preload: &[],
     ep_name: WEBGPU_EP,
+    support: &[],
 };
 
 static WEBGPU_MACOS: Plugin = Plugin {
@@ -187,62 +243,49 @@ static WEBGPU_MACOS: Plugin = Plugin {
     library: "libonnxruntime_providers_webgpu.dylib",
     preload: &[],
     ep_name: WEBGPU_EP,
+    support: &[],
 };
 
 static WEBGPU_WINDOWS_X64: Plugin = Plugin {
     archive: &Archive {
-        id: "webgpu-ep-0.5.0-win-x64",
+        id: "webgpu-ep-0.5.0-win-x64-no-dxc",
         url: "https://files.pythonhosted.org/packages/7e/36/9935a5b7851099da3da81d9e04f3021bcc61a5a1039e6c098cf08e5c6607/onnxruntime_ep_webgpu-0.5.0-py3-none-win_amd64.whl",
         size: 13_608_886,
         transfer: Transfer::Whole {
             sha256: "713b94e7b4ce5979a356e19b926ecba2c0d4ba24f857ef4bbb11c75c37cc5b61",
         },
-        files: &[
-            ArchiveFile {
-                entry: "onnxruntime_ep_webgpu/dxcompiler.dll",
-                name: "dxcompiler.dll",
-                sha256: "40fff09e9f79f8b3c8f634b010ef1c22c79aef6bf0e02e702e7efba2532659b1",
-                size: 17_986_400,
-            },
-            ArchiveFile {
-                entry: "onnxruntime_ep_webgpu/onnxruntime_providers_webgpu.dll",
-                name: "onnxruntime_providers_webgpu.dll",
-                sha256: "dbbbbe7e22e8323167ca2f4c3f5bd7c72a2cc2ff66d00afe0c80251dadcf6ff0",
-                size: 13_426_488,
-            },
-        ],
+        files: &[ArchiveFile {
+            entry: "onnxruntime_ep_webgpu/onnxruntime_providers_webgpu.dll",
+            name: "onnxruntime_providers_webgpu.dll",
+            sha256: "dbbbbe7e22e8323167ca2f4c3f5bd7c72a2cc2ff66d00afe0c80251dadcf6ff0",
+            size: 13_426_488,
+        }],
     },
     library: "onnxruntime_providers_webgpu.dll",
-    preload: &["dxcompiler.dll"],
+    preload: &[],
     ep_name: WEBGPU_EP,
+    support: &[&DXC_WINDOWS_X64],
 };
 
 static WEBGPU_WINDOWS_ARM64: Plugin = Plugin {
     archive: &Archive {
-        id: "webgpu-ep-0.5.0-win-arm64",
+        id: "webgpu-ep-0.5.0-win-arm64-no-dxc",
         url: "https://files.pythonhosted.org/packages/b1/f2/f62eb9fde3b790507da4e1c4a3f366ea8e69b3b424fe70e97c898dd8f9c2/onnxruntime_ep_webgpu-0.5.0-py3-none-win_arm64.whl",
         size: 14_582_521,
         transfer: Transfer::Whole {
             sha256: "928b3849a52403b5ccee3264a721a104c0fa3ebebb1e725d486e9dc6611f848e",
         },
-        files: &[
-            ArchiveFile {
-                entry: "onnxruntime_ep_webgpu/dxcompiler.dll",
-                name: "dxcompiler.dll",
-                sha256: "18fde665ae54895c6e815ad7a2af67a2b83c7613c99868e2cbc53561e04a1f1c",
-                size: 22_285_664,
-            },
-            ArchiveFile {
-                entry: "onnxruntime_ep_webgpu/onnxruntime_providers_webgpu.dll",
-                name: "onnxruntime_providers_webgpu.dll",
-                sha256: "dfedf794ec20d46dc9d9b8deaebdb20d474fd2753445d6bec510a98294422653",
-                size: 13_846_840,
-            },
-        ],
+        files: &[ArchiveFile {
+            entry: "onnxruntime_ep_webgpu/onnxruntime_providers_webgpu.dll",
+            name: "onnxruntime_providers_webgpu.dll",
+            sha256: "dfedf794ec20d46dc9d9b8deaebdb20d474fd2753445d6bec510a98294422653",
+            size: 13_846_840,
+        }],
     },
     library: "onnxruntime_providers_webgpu.dll",
-    preload: &["dxcompiler.dll"],
+    preload: &[],
     ep_name: WEBGPU_EP,
+    support: &[&DXC_WINDOWS_ARM64],
 };
 
 const TRT_LINUX_PRELOAD: &[&str] = &[
@@ -302,6 +345,7 @@ static TENSORRT_LINUX_X64: Plugin = Plugin {
     library: "libonnxruntime_providers_nv_tensorrt_rtx.so",
     preload: TRT_LINUX_PRELOAD,
     ep_name: TENSORRT_RTX_EP,
+    support: &[],
 };
 
 static TENSORRT_LINUX_ARM64: Plugin = Plugin {
@@ -354,6 +398,7 @@ static TENSORRT_LINUX_ARM64: Plugin = Plugin {
     library: "libonnxruntime_providers_nv_tensorrt_rtx.so",
     preload: TRT_LINUX_PRELOAD,
     ep_name: TENSORRT_RTX_EP,
+    support: &[],
 };
 
 static TENSORRT_WINDOWS_X64: Plugin = Plugin {
@@ -394,6 +439,7 @@ static TENSORRT_WINDOWS_X64: Plugin = Plugin {
     library: "onnxruntime_providers_nv_tensorrt_rtx.dll",
     preload: TRT_WINDOWS_PRELOAD,
     ep_name: TENSORRT_RTX_EP,
+    support: &[],
 };
 
 static TENSORRT_WINDOWS_ARM64: Plugin = Plugin {
@@ -434,6 +480,7 @@ static TENSORRT_WINDOWS_ARM64: Plugin = Plugin {
     library: "onnxruntime_providers_nv_tensorrt_rtx.dll",
     preload: TRT_WINDOWS_PRELOAD,
     ep_name: TENSORRT_RTX_EP,
+    support: &[],
 };
 
 /// ONNX Runtime core for a platform.
@@ -509,6 +556,11 @@ mod tests {
                         let has = |name: &str| plugin.archive.files.iter().any(|f| f.name == name);
                         assert!(has(plugin.library));
                         assert!(plugin.preload.iter().all(|name| has(name)));
+                        for archive in plugin.support {
+                            assert_archive(archive);
+                            // A copy beside the plugin would be found before ours.
+                            assert!(archive.files.iter().all(|f| !has(f.name)), "{}", archive.id);
+                        }
                     }
                 }
             }
