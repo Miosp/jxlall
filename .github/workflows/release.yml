@@ -48,7 +48,9 @@ jobs:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, alpine: true }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, alpine: true }
           # ONNX Runtime has no x86_64 macOS (nor musl) build: no AI features there.
-          - { target: x86_64-apple-darwin, os: macos-26-intel, cargo_flags: --no-default-features }
+          # Cross-built on Apple silicon, where Homebrew still has LLVM bottles;
+          # the PGO training and smoke test run under Rosetta.
+          - { target: x86_64-apple-darwin, os: macos-26, cargo_flags: --no-default-features }
           - { target: aarch64-apple-darwin, os: macos-26 }
           - { target: x86_64-pc-windows-msvc, os: windows-2025 }
           - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
@@ -77,7 +79,7 @@ jobs:
 
       # SVT-AV1's x86-64 assembly.
       - name: Install NASM
-        if: ${{ runner.arch == 'X64' && !matrix.alpine }}
+        if: ${{ startsWith(matrix.target, 'x86_64') && !matrix.alpine }}
         shell: bash
         run: |
           case "$RUNNER_OS" in
@@ -85,6 +87,12 @@ jobs:
             macOS) brew install nasm ;;
             Windows) choco install nasm -y --no-progress ;;
           esac
+
+      - name: Install Rosetta
+        if: ${{ matrix.target == 'x86_64-apple-darwin' && runner.arch == 'ARM64' }}
+        run: |
+          sudo softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 /usr/bin/true
 
       # LLVM for the optimized SVT-AV1 build (LTO + PGO, see the svt-av1-sys
       # build script). Windows gets the full official toolchain: the
