@@ -66,14 +66,9 @@ pub struct AvifSettings {
     pub svt: Vec<(String, String)>,
 }
 
-/// Still-image tuning carried over from the avif-conv-test prototype.
-const TUNING: [(&str, &str); 5] = [
-    ("tune", "3"),
-    ("tx-bias", "1"),
-    ("hbd-mds", "1"),
-    ("complex-hvs", "1"),
-    ("noise-adaptive-filtering", "1"),
-];
+/// Still-image tuning: tune 3 plus the Daala metric in CDEF decisions
+/// (about 0.5% smaller at equal quality, ~1.2x CPU; see issue #34).
+const TUNING: [(&str, &str); 2] = [("tune", "3"), ("enable-daala", "1")];
 
 /// SVT-AV1 checks option names and values only when encoding: encode a
 /// tiny picture once so a bad `-x` is one error, not one per file.
