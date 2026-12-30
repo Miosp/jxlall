@@ -169,7 +169,7 @@ impl Estimator {
 
     fn estimate(&mut self, now: Instant) -> Estimate {
         let secs_per_byte =
-            (self.timed_bytes > 0).then(|| self.timed_secs / self.timed_bytes as f64);
+            (self.timed_bytes > 0).then_some(self.timed_secs / self.timed_bytes as f64);
         let in_flight = |active: &Active, secs_per_byte: f64| {
             let ran = now.duration_since(active.started).as_secs_f64();
             (ran / secs_per_byte).min(active.bytes as f64 * MAX_ACTIVE_CREDIT)
