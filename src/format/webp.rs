@@ -14,11 +14,16 @@ pub fn decode(data: &[u8]) -> Result<Decoded, String> {
     // chunk; the JXL Exif box and our parser both expect a bare TIFF header.
     let exif = std::mem::take(&mut info.exif).map(strip_exif_prefix);
 
-    let (px, w, h) = if info.has_alpha {
-        zenwebp::oneshot::decode_rgba(data).map_err(|e| format!("WebP decode: {e}"))?
+    let buf = if info.has_alpha {
+        zenwebp::decoder::decode_rgba(data)
     } else {
-        zenwebp::oneshot::decode_rgb(data).map_err(|e| format!("WebP decode: {e}"))?
-    };
+        zenwebp::decoder::decode_rgb(data)
+    }
+    .map_err(|e| format!("WebP decode: {e}"))?;
+    let (w, h) = (buf.width(), buf.height());
+    let px = buf
+        .into_vec::<u8>()
+        .map_err(|e| format!("WebP decode: {e}"))?;
 
     // zenwebp parses EXIF orientation itself; fall back to the EXIF payload.
     let orientation = info
