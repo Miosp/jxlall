@@ -1,8 +1,8 @@
 //! HEIF/HEIC/AVIF decode via `heic` (std + av1 features).
 
 use crate::domain::{
-    Cicp, ColorDesc, Decoded, DecodedImage, GainMapData, Hdr, ImageFrame, MetaBoxes, Orientation,
-    Pixels, reset_exif_orientation, strip_exif_prefix,
+    Cicp, ColorDesc, Decoded, DecodedImage, GainMapData, Hdr, IccSpace, ImageFrame, MetaBoxes,
+    Orientation, Pixels, reset_exif_orientation, strip_exif_prefix,
 };
 
 pub fn decode(data: &[u8]) -> Result<Decoded, String> {
@@ -60,10 +60,16 @@ pub fn decode(data: &[u8]) -> Result<Decoded, String> {
         alpha_premultiplied: false,
         pixels,
     };
+    let mut color = ColorDesc::new(cicp, std::mem::take(&mut info.icc_profile));
+    // With both `prof` and `nclx`, a usable ICC describes the colors (as heic
+    // and color-managed readers treat it); `nclx` only sets the YCbCr matrix.
+    if matches!(color.icc_space(), Some(IccSpace::Rgb | IccSpace::Gray)) {
+        color.cicp = None;
+    }
     Ok(Decoded::Image(Box::new(
         DecodedImage::new(
             frame,
-            ColorDesc::new(cicp, std::mem::take(&mut info.icc_profile)),
+            color,
             MetaBoxes::new(exif, std::mem::take(&mut info.xmp)),
         )
         .orientation(orientation)
@@ -221,6 +227,30 @@ mod tests {
             let [r, g, b] = [px[mid], px[mid + 1], px[mid + 2]];
             assert!(r > 64_500 && g < 1_000 && b < 1_000, "{r} {g} {b}");
         }
+    }
+
+    /// OnePlus/OPPO cameras put the Display P3 `colr` on the grid's tiles
+    /// only; heic 0.1.6 read just the grid's and encoded the colors as sRGB.
+    #[test]
+    fn grid_inherits_its_tiles_icc() {
+        let Decoded::Image(img) = decode(include_bytes!("testdata/grid_tile_icc.heic")).unwrap()
+        else {
+            panic!("expected pixels");
+        };
+        let icc = img.color.icc.as_deref().expect("tile ICC");
+        assert_eq!(&icc[36..40], b"acsp");
+    }
+
+    /// A Display P3 ICC next to an sRGB `nclx` 1/13: the ICC must win, or
+    /// JPEG XL output would be tagged sRGB.
+    #[test]
+    fn icc_outranks_nclx() {
+        let Decoded::Image(img) = decode(include_bytes!("testdata/icc_and_nclx.heic")).unwrap()
+        else {
+            panic!("expected pixels");
+        };
+        assert!(img.color.icc.is_some());
+        assert!(img.color.cicp.is_none());
     }
 
     #[test]
