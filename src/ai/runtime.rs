@@ -169,6 +169,12 @@ fn open_plugin(
     options: Option<&[(String, String)]>,
 ) -> Result<Session, String> {
     let dir = fetch::ensure_archive(plugin.archive)?;
+    for archive in plugin.support {
+        let support_dir = fetch::ensure_archive(archive)?;
+        for file in archive.files {
+            preload(&support_dir.join(file.name))?;
+        }
+    }
     for name in plugin.preload {
         preload(&dir.join(name))?;
     }
