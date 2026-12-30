@@ -63,8 +63,19 @@ pub fn from_heic(g: heic::HdrGainMap) -> Result<Option<GainMapData>, String> {
         iso_metadata,
         width: g.width,
         height: g.height,
-        gray: g.data,
+        gray: single_plane(g.data, g.channels),
     }))
+}
+
+/// heic returns a `tmap` gain image coded with chroma as interleaved RGB;
+/// the metadata is single-channel (checked in `tmap_metadata`), so keep
+/// green, the channel closest to luma.
+fn single_plane(data: Vec<u8>, channels: u8) -> Vec<u8> {
+    const GREEN: usize = 1;
+    match channels {
+        3 => data.as_chunks::<3>().0.iter().map(|px| px[GREEN]).collect(),
+        _ => data,
+    }
 }
 
 /// Validated ISO 21496-1 payload of an AVIF `tmap` item. Past the version
@@ -188,6 +199,12 @@ mod tests {
     /// two headroom fractions(2 x 8), then per channel five fractions(5 x 8).
     const TMAP_CHANNELS_OFFSET: usize = 22;
     const TMAP_CHANNEL_LEN: usize = 40;
+
+    #[test]
+    fn rgb_gain_image_is_reduced_to_one_plane() {
+        assert_eq!(single_plane(vec![1, 2, 3, 4, 5, 6], 3), [2, 5]);
+        assert_eq!(single_plane(vec![7, 8], 1), [7, 8]);
+    }
 
     #[test]
     fn apple_xmp_without_fields_yields_none() {
