@@ -11,6 +11,7 @@
 //!   jxlall writes raw profiles to `<dir>`; `use:<file>` optimizes with the
 //!   `llvm-profdata merge` of them. Needs `JXLALL_SVT_LLVM`.
 
+use std::collections::HashSet;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -58,6 +59,9 @@ impl Llvm {
 fn main() {
     let src = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("svt-av1");
     println!("cargo:rerun-if-changed=shim/shim.c");
+    // Any rerun-if-changed stops cargo from watching the package; without
+    // this a submodule update would keep the previously built library.
+    println!("cargo:rerun-if-changed=svt-av1");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=NASM");
     println!("cargo:rerun-if-env-changed={LLVM_ENV}");
@@ -100,6 +104,9 @@ fn main() {
         .define("BUILD_TESTING", "OFF")
         .define("SVT_AV1_LTO", "OFF")
         .define("EXCLUDE_HASH", "ON")
+        // The GPL-3.0 motion-compensated denoiser is for video; keep the
+        // library BSD-3-Clause-Clear.
+        .define("ENABLE_GPL_MVUTENSILS", "OFF")
         .define("CMAKE_INSTALL_LIBDIR", "lib")
         // SVT-AV1 otherwise writes the library into its source tree, shared
         // by every build (target, profile, LLVM or not).
@@ -250,6 +257,41 @@ fn prelink(llvm: &Llvm, lib: &Path, os: &str) {
         .arg("x")
         .arg(lib)
         .current_dir(&members));
+    let listed = Command::new(llvm.tool("llvm-ar"))
+        .arg("t")
+        .arg(lib)
+        .output()
+        .expect("run llvm-ar t");
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    // MSVC libraries list members by their relative path; extraction and
+    // `N` match by file name alone.
+    let names: Vec<&str> = listed
+        .lines()
+        .map(|l| l.rsplit(['/', '\\']).next().unwrap())
+        .collect();
+    let member_count = names.len();
+    // Extraction keeps only file names, so same-named members (sources of
+    // one name in different directories) overwrite each other: extract each
+    // instance on its own and give it a unique name.
+    let mut seen = HashSet::new();
+    for name in &names {
+        let count = names.iter().filter(|n| *n == name).count();
+        if count < 2 || !seen.insert(*name) {
+            continue;
+        }
+        fs::remove_file(members.join(name)).unwrap();
+        for instance in 1..=count {
+            let dir = work.join(format!("instance-{instance}"));
+            fs::create_dir_all(&dir).unwrap();
+            run(Command::new(llvm.tool("llvm-ar"))
+                .arg("xN")
+                .arg(instance.to_string())
+                .arg(lib)
+                .arg(name)
+                .current_dir(&dir));
+            fs::rename(dir.join(name), members.join(format!("{instance}-{name}"))).unwrap();
+        }
+    }
     let (bitcode, native): (Vec<PathBuf>, Vec<PathBuf>) = fs::read_dir(&members)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -257,13 +299,6 @@ fn prelink(llvm: &Llvm, lib: &Path, os: &str) {
             let head = fs::read(p).unwrap();
             BITCODE_MAGICS.iter().any(|m| head.starts_with(m))
         });
-    // Extraction keeps only file names: same-named members overwrite.
-    let listed = Command::new(llvm.tool("llvm-ar"))
-        .arg("t")
-        .arg(lib)
-        .output()
-        .expect("run llvm-ar t");
-    let member_count = String::from_utf8_lossy(&listed.stdout).lines().count();
     assert_eq!(
         member_count,
         bitcode.len() + native.len(),
